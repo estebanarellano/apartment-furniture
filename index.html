@@ -39,6 +39,33 @@ button{cursor:pointer;background:none}
 .sum{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:10px 0;border-bottom:1.5px solid var(--line)}
 .sum b{font-family:var(--g);font-size:15px;font-weight:700;text-transform:none;letter-spacing:0}
 .warn{border:1.5px solid var(--line);background:var(--yellow);padding:6px 10px;min-height:36px}
+.who i{display:block;font-style:normal;margin-top:5px;color:var(--red)}
+.who i::before{content:"";display:inline-block;width:7px;height:7px;background:var(--red);margin-right:6px;vertical-align:1px}
+.who[aria-pressed=true] i{color:#ff8a73}
+.ledb{border:1.5px solid var(--line);background:var(--bg);padding:6px 10px;min-height:36px}
+.ledb.due{box-shadow:3px 3px 0 var(--red)}
+.tog.by button{font-size:15px}
+.back{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border:1.5px solid var(--line);margin-top:8px;min-height:50px;padding:8px 12px;text-align:left;font-size:15px;background:var(--bg)}
+.back small{font-family:var(--m);font-size:11px;text-transform:uppercase;color:var(--mute);white-space:nowrap}
+.back[aria-pressed=true]{background:var(--green)}.back[aria-pressed=true] small{color:var(--ink)}
+.fh{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.q{width:34px;height:34px;border:1.5px solid var(--line);background:var(--bg);font-weight:700;padding:0}
+.q[aria-expanded=true]{background:var(--ink);color:#fff}
+.help{border:1.5px solid var(--line);background:#f5f5f5;padding:4px 12px;margin-top:10px;font-size:14px;line-height:1.45}
+.help ul{margin:0;padding:0;list-style:none}.help li{margin:8px 0}
+.form .lab .ol{text-transform:none;color:#9a9a9a}
+.pbtn{display:flex;gap:8px;flex-wrap:wrap}
+label.oimg{cursor:pointer}
+.photo.drag{outline:2px solid var(--blue);outline-offset:4px}
+.lh{font-size:20px;margin:22px 0 4px;letter-spacing:-.02em}
+.debt{border:2px solid var(--line);padding:12px;margin-top:12px;box-shadow:4px 4px 0 var(--red)}
+.debt p{margin:0;font-size:16px}.debt .big{margin:4px 0 6px}
+.debt ul,.buys{list-style:none;margin:0 0 12px;padding:0}
+.debt li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--soft);font-size:12px}
+.lk{border:0;background:none;padding:0;text-align:left;font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px}
+.buys li{border-top:1.5px solid var(--line)}.buys li:last-child{border-bottom:1.5px solid var(--line)}
+.buys .lk{display:block;width:100%;padding:10px 0;text-decoration:none;min-height:48px}
+.buys .lk b{display:block;font-size:16px}.buys .lk small{display:block;color:var(--mute);margin-top:3px}
 </style>
 </head>
 <body>
@@ -199,7 +226,7 @@ const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:
 let CODE=LS.get('af-code')||'';
 let people=[];
 const items=new Map(),opts=new Map();
-let roomF='All',personF=null,openId=null,loaded=false,addForm=null,confirmDel=false;
+let roomF='All',personF=null,openId=null,loaded=false,addForm=null,confirmDel=false,ledgerOn=false;
 
 /* ---------- math ---------- */
 const optOf=it=>{const o=it.pick&&opts.get(it.pick);return o&&o.item===it.id?o:null};
@@ -207,7 +234,15 @@ const unit=it=>{const o=optOf(it);return o&&o.price!==''&&o.price!=null?num(o.pr
 const total=it=>it.status==='Already own'?0:Math.max(0,num(it.qty)||0)*unit(it);
 const wsum=it=>people.reduce((a,p)=>a+Math.max(0,num(it.pay?.[p.id])),0);
 const owe=(it,pid)=>{const s=wsum(it);return s?total(it)*Math.max(0,num(it.pay?.[pid]))/s:0};
-const paidAmt=(it,pid)=>it.paid?.[pid]&&num(it.pay?.[pid])>0?owe(it,pid):0;
+// Who bought an item is kept with its payments (paid._by); everyone else on the split owes that person their share until it's marked paid back
+const buyer=it=>{const b=it.paid?._by;return b&&people.some(p=>p.id===b)?b:null};
+const nameOf=id=>(people.find(p=>p.id===id)||{name:id}).name;
+const settled=(it,pid)=>{const b=buyer(it);return !!b&&(pid===b||!!it.paid?.[pid])};
+const paidAmt=(it,pid)=>num(it.pay?.[pid])>0&&settled(it,pid)?owe(it,pid):0;
+function debts(){const d={};for(const p of people){d[p.id]={};for(const q of people)d[p.id][q.id]=0}
+ for(const it of items.values()){const b=buyer(it);if(!b||total(it)<=0)continue;for(const p of people)if(p.id!==b&&num(it.pay?.[p.id])>0&&!it.paid?.[p.id])d[p.id][b]+=owe(it,p.id)}
+ const out=[];for(let i=0;i<people.length;i++)for(let j=i+1;j<people.length;j++){const a=people[i].id,c=people[j].id,n=d[a][c]-d[c][a];if(Math.abs(n)>=.5)out.push(n>0?{from:a,to:c,amt:n}:{from:c,to:a,amt:-n})}
+ return out}
 const payers=it=>people.filter(p=>num(it.pay?.[p.id])>0);
 function split(it){const on=payers(it);if(!on.length)return 'Nobody yet';if(on.length===1)return on[0].name+' pays';
  const eq=on.every(p=>num(it.pay[p.id])===num(it.pay[on[0].id]));if(on.length===people.length&&eq)return 'Split '+on.length+' ways';return on.map(p=>p.name).join(' + ')+(eq?'':' (uneven)')}
@@ -262,8 +297,9 @@ function gate(msg){
 function renderTop(){
  const tot={},pd={};let grand=0,none=0,paidAll=0;for(const p of people)tot[p.id]=pd[p.id]=0;
  for(const it of items.values()){const t=total(it);grand+=t;if(!wsum(it))none+=t;for(const p of people){tot[p.id]+=owe(it,p.id);const x=paidAmt(it,p.id);pd[p.id]+=x;paidAll+=x}}
- $('#pay').innerHTML=people.map(p=>`<button class="who" data-p="${esc(p.id)}" aria-pressed="${personF===p.id}"><span class="mono">${esc(p.name)}</span><b>${money(tot[p.id])}</b><em class="mono">${money(pd[p.id])} paid</em></button>`).join('');
- $('#sum').innerHTML=`<span>Total <b>${money(grand)}</b></span><span>Paid <b>${money(paidAll)}</b></span>`+(none>0?`<button class="warn mono" id="nobody">${money(none)} not assigned</button>`:'')}
+ const D=debts();let bought=0;for(const it of items.values())if(buyer(it))bought+=total(it);
+ $('#pay').innerHTML=people.map(p=>`<button class="who" data-p="${esc(p.id)}" aria-pressed="${personF===p.id}"><span class="mono">${esc(p.name)}</span><b>${money(tot[p.id])}</b><em class="mono">${money(pd[p.id])} paid</em>${D.filter(d=>d.from===p.id).map(d=>`<i class="mono">Owes ${esc(nameOf(d.to))} ${money(d.amt)}</i>`).join('')}</button>`).join('');
+ $('#sum').innerHTML=`<span>Total <b>${money(grand)}</b></span><span>Bought <b>${money(bought)}</b></span>`+(bought>0?`<button class="ledb mono ${D.length?'due':''}" id="ledger">${D.length?'Who owes who':'Ledger · all square'}</button>`:'')+(none>0?`<button class="warn mono" id="nobody">${money(none)} not assigned</button>`:'')}
 function renderChips(){
  const by={};for(const it of items.values()){const r=roomOf(it);by[r]=(by[r]||0)+total(it)}
  const all=Object.values(by).reduce((a,b)=>a+b,0);
@@ -279,20 +315,36 @@ function renderList(){
  const groups=[];for(const it of list){const r=roomOf(it);let g=groups.find(x=>x.r===r);if(!g)groups.push(g={r,items:[]});g.items.push(it)}
  L.innerHTML=groups.map(g=>{const gt=g.items.reduce((a,it)=>a+(personF?owe(it,personF):total(it)),0);
   return `<section class="grp" style="--rc:${RC[g.r]}"><div class="gh"><h2><span class="sq"></span>${esc(g.r)}</h2><span class="mono">${money(gt)}</span></div>`+g.items.map(it=>{
-   const o=optOf(it),n=optsFor(it.id).length,ph=(o&&o.photo?o:optsFor(it.id).find(x=>x.photo)||{}).photo,t=total(it),pp=payers(it),np=pp.filter(p=>it.paid?.[p.id]).length;
+   const o=optOf(it),n=optsFor(it.id).length,ph=(o&&o.photo?o:optsFor(it.id).find(x=>x.photo)||{}).photo,t=total(it),pp=payers(it),np=pp.filter(p=>settled(it,p.id)).length,bb=buyer(it);
    const sub=(o?`<span class="ch">${esc(o.name||'Chosen option')}</span>`:(n?`${n} option${n>1?'s':''}`:'Estimate'))+' · '+esc(split(it));
-   const ptxt=t>0&&pp.length&&np?`<small class="pd mono">${np===pp.length?'Paid':np+'/'+pp.length+' paid'}</small>`:'';
-   const right=personF?`${money(owe(it,personF))}${it.paid?.[personF]&&t>0?'<small class="pd mono">Paid</small>':`<small class="mono">of ${money(t)}</small>`}`:`${money(t)}${ptxt||`<small class="mono">${it.status&&it.status!=='Researching'?esc(it.status):(num(it.qty)>1?'×'+num(it.qty):'')}</small>`}`;
+   const ptxt=bb&&t>0?`<small class="pd mono">${np===pp.length?'Settled':esc(nameOf(bb))+' bought'}</small>`:'';
+   const right=personF?`${money(owe(it,personF))}${settled(it,personF)&&t>0?'<small class="pd mono">Paid</small>':`<small class="mono">of ${money(t)}</small>`}`:`${money(t)}${ptxt||`<small class="mono">${it.status&&it.status!=='Researching'?esc(it.status):(num(it.qty)>1?'×'+num(it.qty):'')}</small>`}`;
    return `<button class="row" data-id="${esc(it.id)}"><span class="th ${ph?'':'dot'}" style="--rc:${RC[g.r]}">${ph?img(ph):''}</span><span class="mid"><b>${esc(it.name||'Untitled')}</b><small class="mono">${sub}</small></span><span class="amt">${right}</span></button>`}).join('')+'</section>'}).join('')}
-function renderMain(){renderTop();renderChips();renderList()}
+function renderMain(){renderTop();renderChips();renderList();if(ledgerOn)buildLedger()}
 
 document.addEventListener('click',e=>{
  const w=e.target.closest('.who');if(w){personF=personF===w.dataset.p?null:w.dataset.p;renderMain();return}
  const c=e.target.closest('.chip');if(c){roomF=c.dataset.r;renderMain();return}
+ if(e.target.closest('#ledger')){openLedger();return}
  if(e.target.closest('#clearP')){personF=null;renderMain();return}
  if(e.target.closest('#nobody')){personF=null;roomF='All';renderMain();const it=sorted().find(x=>!wsum(x)&&total(x)>0);if(it)openItem(it.id);return}
  const r=e.target.closest('.row');if(r){openItem(r.dataset.id);return}
 });
+
+/* ---------- ledger ---------- */
+function openLedger(){openId=null;addForm=null;ledgerOn=true;ov.classList.add('on');buildLedger();document.body.style.overflow='hidden'}
+function buildLedger(){
+ const D=debts(),bought=sorted().filter(it=>buyer(it)&&total(it)>0);
+ const li=(it,amt,minus)=>`<li><button class="lk" data-open="${esc(it.id)}">${esc(it.name||'Untitled')}${minus?' · '+esc(nameOf(buyer(it)))+' bought':''}</button><span>${minus?'−':''}${money(amt)}</span></li>`;
+ const card=d=>{const A=nameOf(d.from),B=nameOf(d.to);
+  const plus=bought.filter(it=>buyer(it)===d.to&&num(it.pay?.[d.from])>0&&!it.paid?.[d.from]),minus=bought.filter(it=>buyer(it)===d.from&&num(it.pay?.[d.to])>0&&!it.paid?.[d.to]);
+  return `<div class="debt"><p><b>${esc(A)}</b> owes <b>${esc(B)}</b></p><div class="big">${money(d.amt)}</div><ul class="mono">${plus.map(it=>li(it,owe(it,d.from))).join('')}${minus.map(it=>li(it,owe(it,d.to),1)).join('')}</ul><button class="btn go wide mono" data-settle="${esc(d.from)}|${esc(d.to)}">${esc(A)} paid ${esc(B)} back</button></div>`};
+ sh.innerHTML=`<div class="sh-top"><span class="mono">Ledger</span><button class="x" id="l-close" aria-label="Close">×</button></div><h2 class="lh">Who owes who</h2>`+(D.length?D.map(card).join(''):'<p class="note mono">Everyone’s square.</p>')+
+  `<h2 class="lh">Purchases</h2>`+(bought.length?`<ul class="buys">${bought.map(it=>{const open=payers(it).filter(p=>!settled(it,p.id));return `<li><button class="lk" data-open="${esc(it.id)}"><b>${esc(it.name||'Untitled')}</b><small class="mono">${esc(nameOf(buyer(it)))} paid ${money(total(it))}${open.length?' · waiting on '+open.map(p=>esc(p.name)).join(', '):' · settled'}</small></button></li>`}).join('')}</ul>`:'<p class="note mono">Nothing bought yet.</p>')}
+function settle(from,to){const prev=[];
+ for(const it of [...items.values()]){const b=buyer(it);let who=null;if(b===to&&num(it.pay?.[from])>0&&!it.paid?.[from])who=from;else if(b===from&&num(it.pay?.[to])>0&&!it.paid?.[to])who=to;if(!who)continue;
+  prev.push([it.id,it.paid]);patch(it.id,{paid:{...(it.paid||{}),[who]:true}})}
+ snack(nameOf(from)+' paid '+nameOf(to)+' back',()=>{for(const [id,p] of prev)if(items.has(id))patch(id,{paid:p})})}
 
 /* ---------- item sheet ---------- */
 const ov=$('#ov'),sh=$('#sheet');const timers={};
@@ -301,7 +353,7 @@ function patch(id,ch,delay){const it={...items.get(id),...ch,updated:Date.now()}
  if(delay)timers[id]=setTimeout(()=>{delete timers[id];if(items.has(id))saveItem(id)},delay);else saveItem(id);
  renderMain();refreshSheet()}
 function openItem(id){openId=id;addForm=null;confirmDel=false;ov.classList.add('on');buildSheet();document.body.style.overflow='hidden'}
-function closeSheet(){const it=items.get(openId);
+function closeSheet(){if(ledgerOn){ledgerOn=false;ov.classList.remove('on');document.body.style.overflow='';renderMain();return}const it=items.get(openId);
  if(it&&!String(it.name||'').trim()&&it.est===''&&!optsFor(it.id).length){clearTimeout(timers[it.id]);delete timers[it.id];items.delete(it.id);delItem(it.id)}
  else if(it&&timers[it.id]){clearTimeout(timers[it.id]);delete timers[it.id];saveItem(it.id)}
  ov.classList.remove('on');openId=null;addForm=null;document.body.style.overflow='';renderMain()}
@@ -315,7 +367,8 @@ function buildSheet(){
  <div class="sec"><span class="lab mono">Cost</span><div class="big" id="f-total"></div><div class="using mono" id="f-using"></div>
   <div class="prow"><div><span class="lab mono">How many</span><div class="step"><button id="f-minus" aria-label="One fewer">−</button><span id="f-qty"></span><button id="f-plus" aria-label="One more">+</button></div></div>
   <div style="flex:1;min-width:150px"><label class="lab mono" for="f-est">Estimate each</label><div class="fld"><span>$</span><input id="f-est" inputmode="decimal" value="${esc(it.est??'')}"></div></div></div></div>
- <div class="sec"><span class="lab mono">Who pays · tap to switch on or off</span><div class="tog" id="f-pay"></div><div class="tog paid" id="f-paid"></div></div>
+ <div class="sec"><span class="lab mono">Split between · tap to switch on or off</span><div class="tog" id="f-pay"></div></div>
+ <div class="sec"><span class="lab mono">Who bought it</span><div class="tog by" id="f-by"></div><div id="f-back"></div></div>
  <div class="sec"><span class="lab mono">Status</span><div class="pills mono" id="f-status"></div></div>
  <div class="sec"><span class="lab mono">Options</span><div id="f-opts"></div></div>
  <div class="sec"><label class="lab mono" for="f-notes">Notes</label><textarea id="f-notes" placeholder="Size, color, anything to remember">${esc(it.notes||'')}</textarea></div>
@@ -325,7 +378,7 @@ function refreshSheet(){
  if(!openId||!ov.classList.contains('on'))return;const it=items.get(openId);if(!it){closeSheet();return}
  const o=optOf(it),q=Math.max(0,num(it.qty)||0);
  $('#f-total').textContent=money(total(it));
- $('#f-using').textContent=it.status==='Already own'?'Already own it · counts as $0':`${q>1?q+' × ':''}${money(unit(it))} · ${o?(o.name||'Chosen option'):'Using the estimate'}`;
+ $('#f-using').textContent=it.status==='Already own'?'Already own it · counts as $0':`${q>1?q+' × ':''}${money(unit(it))} · ${o&&o.price!==''&&o.price!=null?'Using the chosen option: '+(o.name||'Untitled'):o?'Using the estimate until the chosen option has a price':optsFor(it.id).length?'Using the estimate · choose an option to use its price':'Using the estimate'}`;
  $('#f-qty').textContent=q;
  const ae=document.activeElement;
  if(ae!==$('#f-name'))$('#f-name').value=it.name||'';
@@ -333,7 +386,11 @@ function refreshSheet(){
  if(ae!==$('#f-notes'))$('#f-notes').value=it.notes||'';
  $('#f-room').value=roomOf(it);
  $('#f-pay').innerHTML=people.map(p=>{const on=num(it.pay?.[p.id])>0;return `<button data-pay="${esc(p.id)}" aria-pressed="${on}">${esc(p.name)}<small>${on?money(owe(it,p.id)):'Not paying'}</small></button>`}).join('');
- $('#f-paid').innerHTML=people.map(p=>{const on=num(it.pay?.[p.id])>0;if(!on||total(it)<=0)return '<span></span>';const y=!!it.paid?.[p.id];return `<button data-paid="${esc(p.id)}" aria-pressed="${y}" aria-label="${esc(p.name)} has paid">${y?'✓ Paid':'Mark paid'}</button>`}).join('');
+ const b=buyer(it),fb=$('#f-by');fb.style.gridTemplateColumns=`repeat(${people.length+1},minmax(0,1fr))`;
+ fb.innerHTML=people.map(p=>`<button data-by="${esc(p.id)}" aria-pressed="${b===p.id}">${esc(p.name)}</button>`).join('')+`<button data-by="" aria-pressed="${!b}">Not yet</button>`;
+ const others=b?payers(it).filter(p=>p.id!==b):[];
+ $('#f-back').innerHTML=!b?'<p class="note mono">Once it’s bought, tap who paid the store. Everyone else on the split then owes them their share.</p>':total(it)<=0?'':!others.length?`<p class="note mono">${esc(nameOf(b))} covers all of it. Nothing to pay back</p>`:
+  others.map(p=>{const y=!!it.paid?.[p.id];return `<button class="back" data-paid="${esc(p.id)}" aria-pressed="${y}"><span>${y?`✓ ${esc(p.name)} paid ${esc(nameOf(b))} back`:`${esc(p.name)} owes ${esc(nameOf(b))} ${money(owe(it,p.id))}`}</span><small>${y?'Undo':'Mark paid back'}</small></button>`}).join('');
  $('#f-status').innerHTML=STATUS.map(s=>`<button data-st="${esc(s)}" aria-pressed="${(it.status||'Researching')===s}">${esc(s)}</button>`).join('');
  const box=$('#f-opts');if(!(addForm&&box.contains(document.activeElement)))renderOpts();
  $('#f-del').innerHTML=confirmDel?`<div class="conf"><p style="margin:0 0 10px">Delete “${esc(it.name)}” and its ${optsFor(it.id).length} option(s)?</p><div class="oact"><button class="btn red mono" id="f-delyes">Delete</button><button class="btn mono" id="f-delno">Keep it</button></div></div>`:`<button class="btn red mono" id="f-delask">Delete this item</button>`}
@@ -345,15 +402,24 @@ function renderOpts(fresh){
   <div class="oact"><button class="btn mono ${ch?'go':'main'}" data-choose="${esc(o.id)}">${ch?'✓ Chosen · tap to undo':'Choose this one'}</button><button class="btn mono" data-edit="${esc(o.id)}">Edit</button><button class="btn red mono" data-delopt="${esc(o.id)}">Remove</button></div></div>`}).join('');
  if(addForm&&!addForm.id)h+=formHtml();else if(!addForm)h+=`<button class="btn blue wide mono" id="o-new">+ Add an option</button>`;
  box.innerHTML=h}
-function formHtml(){const f=addForm;return `<div class="form" id="o-form"><span class="mono">${f.id?'Edit option':'New option'}</span>
- <label class="lab mono" for="o-link">Link</label><div class="fld"><input id="o-link" inputmode="url" value="${esc(f.link)}" placeholder="Paste the product page"></div>
- <div class="note mono" id="o-look">${esc(f.look||'Paste a link and we’ll try to fill in the photo, name and price')}</div>
- <label class="lab mono" for="o-name">What is it</label><div class="fld"><input id="o-name" value="${esc(f.name)}" placeholder="Brand, model, store"></div>
+const HELP=`<div class="help"><ul>
+<li><b>Store link.</b> Paste the product page. Most stores fill in the photo, name and price by themselves.</li>
+<li><b>Facebook Marketplace.</b> In the listing tap Share, then Copy link, and paste it above. Then screenshot the listing with the title and price showing and add it as the photo. The name and price are read from it and the listing photo is cropped out.</li>
+<li><b>Choose photo</b> picks from your photos, files or camera.</li>
+<li><b>Paste</b> adds a picture you copied. Press and hold any photo and tap Copy. For a screenshot, tap its preview in the corner, tap Done, then Copy and Delete.</li>
+<li>On a computer, drag a picture onto the photo box or press ⌘V.</li>
+<li><b>Use this one</b> makes this option’s price count instead of the estimate.</li></ul></div>`;
+function formHtml(){const f=addForm;return `<div class="form" id="o-form"><div class="fh"><span class="mono">${f.id?'Edit option':'New option'}</span><button class="q mono" id="o-help" aria-expanded="${!!f.help}" aria-label="How to add an option">?</button></div>${f.help?HELP:''}
+ <label class="lab mono" for="o-link">1 · Link <span class="ol">optional</span></label><div class="fld"><input id="o-link" inputmode="url" value="${esc(f.link)}" placeholder="Store or Marketplace link"></div>
+ <div class="note mono" id="o-look">${esc(f.look||'We’ll try to fill in the photo, name and price')}</div>
+ <span class="lab mono" style="margin-top:14px">2 · Photo or screenshot</span>
+ <div class="photo" id="o-drop" style="margin-top:0"><label class="oimg mono" for="o-file" id="o-prev">${f.photo?img(f.photo):'+ Add'}</label><div class="pbtn"><label class="btn mono" for="o-file">${f.photo?'Change':'Choose photo'}</label><button class="btn mono" id="o-pastebtn">Paste</button>${f.photo?'<button class="btn red mono" id="o-nophoto">Remove</button>':''}</div><input type="file" id="o-file" accept="image/*" hidden></div>
+ ${f.pasteBox&&!f.photo?'<div class="paste mono" id="o-paste" contenteditable="true" role="textbox" aria-label="Paste a copied photo" inputmode="none">Press and hold here, then tap Paste</div>':''}<div class="note mono" id="o-up">${esc(f.upMsg||'')}</div>
+ <span class="lab mono" style="margin-top:14px">3 · Details</span>
+ <label class="lab mono" for="o-name" style="margin-top:0">What is it</label><div class="fld"><input id="o-name" value="${esc(f.name)}" placeholder="Brand, model, store"></div>
  <label class="lab mono" for="o-price">Price each</label><div class="fld"><span>$</span><input id="o-price" inputmode="decimal" value="${esc(f.price)}" placeholder="0"></div>
- <div class="photo"><div class="oimg mono" id="o-prev">${f.photo?img(f.photo):'No photo'}</div><label class="btn mono" for="o-file">${f.photo?'Change photo':'Choose photo'}</label><input type="file" id="o-file" accept="image/*" hidden>${f.photo?'<button class="btn mono" id="o-nophoto">Remove</button>':''}</div>
- ${f.photo?'':'<div class="paste mono" id="o-paste" contenteditable="true" role="textbox" aria-label="Paste a copied photo" inputmode="none">Or paste a copied photo here</div>'}<div class="note mono" id="o-up">${esc(f.upMsg||'')}</div>
  <label class="lab mono" for="o-notes">Notes</label><textarea id="o-notes" placeholder="Size, color, delivery">${esc(f.notes)}</textarea>
- <label class="lab mono" style="display:flex;gap:10px;align-items:center;min-height:44px;color:var(--ink)"><input type="checkbox" id="o-pick" ${f.pick?'checked':''} style="width:22px;height:22px;accent-color:#111"> Choose this one for the item</label>
+ <label class="lab" style="display:flex;gap:10px;align-items:center;min-height:44px;color:var(--ink);font-size:15px"><input type="checkbox" id="o-pick" ${f.pick?'checked':''} style="width:22px;height:22px;accent-color:#111;flex:none"> Use this one. Its price replaces the estimate</label>
  <div class="oact" style="margin-top:8px"><button class="btn main mono" id="o-save">Save option</button><button class="btn mono" id="o-cancel">Cancel</button></div><div class="err mono" id="o-err"></div></div>`}
 function readForm(){for(const k of['name','price','link','notes']){const el=$('#o-'+k);if(el)addForm[k]=el.value}const p=$('#o-pick');if(p)addForm.pick=p.checked}
 
@@ -383,6 +449,7 @@ sh.addEventListener('click',e=>{
  if(t.id==='f-minus')return patch(id,{qty:Math.max(1,(num(it.qty)||1)-1)});
  if(t.id==='f-plus')return patch(id,{qty:(num(it.qty)||0)+1});
  if(t.dataset.pay){const pay={...(it.pay||{})};pay[t.dataset.pay]=num(pay[t.dataset.pay])>0?0:1;return patch(id,{pay})}
+ if(t.dataset.by!==undefined){const paid={...(it.paid||{})};if(t.dataset.by)paid._by=t.dataset.by;else delete paid._by;const ch={paid};if(t.dataset.by&&['Researching','Decided'].includes(it.status||'Researching'))ch.status='Ordered';return patch(id,ch)}
  if(t.dataset.paid){const paid={...(it.paid||{})};paid[t.dataset.paid]=!paid[t.dataset.paid];return patch(id,{paid})}
  if(t.dataset.st)return patch(id,{status:t.dataset.st});
  if(t.dataset.choose)return patch(id,{pick:it.pick===t.dataset.choose?null:t.dataset.choose});
@@ -391,6 +458,8 @@ sh.addEventListener('click',e=>{
   snack('Option removed',()=>{opts.set(o.id,o);saveOpt(o);if(was)patch(o.item,{pick:o.id});else{renderMain();refreshSheet()}});return}
  if(t.id==='o-new'){addForm={id:null,name:'',price:'',link:'',notes:'',photo:'',pick:!it.pick};renderOpts();$('#o-link')?.focus();return}
  if(t.id==='o-cancel'){addForm=null;renderOpts();return}
+ if(t.id==='o-help'){readForm();addForm.help=!addForm.help;renderOpts(true);return}
+ if(t.id==='o-pastebtn'){pasteBtn();return}
  if(t.id==='o-nophoto'){readForm();addForm.photo='';renderOpts(true);return}
  if(t.id==='o-save'){readForm();const f=addForm;
   if(!f.name.trim()&&!String(f.price).trim()&&!f.link.trim()){$('#o-err').textContent='Add at least a link, a name or a price';return}
@@ -405,6 +474,10 @@ sh.addEventListener('click',e=>{
  if(t.id==='f-delyes'){const os=optsFor(id);items.delete(id);clearTimeout(timers[id]);delete timers[id];for(const o of os){opts.delete(o.id);delOpt(o.id)}delItem(id);openId=null;ov.classList.remove('on');document.body.style.overflow='';renderMain();
   snack('Item deleted',()=>{items.set(id,it);saveItem(id);for(const o of os){opts.set(o.id,o);saveOpt(o)}renderMain()});return}
 });
+sh.addEventListener('click',e=>{if(!ledgerOn)return;const b=e.target.closest('button');if(!b)return;
+ if(b.id==='l-close')return closeSheet();
+ if(b.dataset.open){ledgerOn=false;return openItem(b.dataset.open)}
+ if(b.dataset.settle){const [f,t]=b.dataset.settle.split('|');settle(f,t)}});
 sh.addEventListener('input',e=>{const id=openId;if(!id)return;const t=e.target;
  if(t.id==='f-name')patch(id,{name:t.value},700);
  else if(t.id==='f-est')patch(id,{est:t.value.trim()===''?'':num(t.value)},700);
@@ -461,8 +534,13 @@ sh.addEventListener('paste',e=>{if(!addForm||!$('#o-form'))return;const f=imgFro
  if(f){e.preventDefault();addPhoto(f);return}
  if(e.target.closest&&e.target.closest('#o-paste')){e.preventDefault();const u=$('#o-up');if(u)u.textContent='That wasn’t a photo. Copy the picture itself'}});
 sh.addEventListener('beforeinput',e=>{if(e.target.closest&&e.target.closest('#o-paste')&&e.inputType!=='insertFromPaste')e.preventDefault()});
-sh.addEventListener('dragover',e=>{if(e.target.closest&&e.target.closest('#o-form')){e.preventDefault();$('#o-paste')?.classList.add('drag')}});
-sh.addEventListener('dragleave',()=>$('#o-paste')?.classList.remove('drag'));
+sh.addEventListener('dragover',e=>{if(e.target.closest&&e.target.closest('#o-form')){e.preventDefault();$('#o-drop')?.classList.add('drag')}});
+sh.addEventListener('dragleave',()=>$('#o-drop')?.classList.remove('drag'));
+async function pasteBtn(){readForm();const f0=addForm,say=t=>{const u=$('#o-up');if(u)u.textContent=t};
+ try{if(!navigator.clipboard||!navigator.clipboard.read)throw new Error('none');const its=await navigator.clipboard.read();
+  for(const ci of its){const ty=ci.types.find(x=>x.startsWith('image/'));if(ty){const b=await ci.getType(ty);if(addForm===f0)addPhoto(new File([b],'pasted.'+(ty.split('/')[1]||'png'),{type:ty}));return}}
+  say('There’s no picture on your clipboard yet. Tap ? to see how to copy one')}
+ catch(e){if(addForm!==f0)return;readForm();addForm.pasteBox=true;renderOpts(true);$('#o-paste')?.focus();say('Press and hold the box above, then tap Paste')}}
 sh.addEventListener('drop',e=>{if(!e.target.closest||!e.target.closest('#o-form'))return;e.preventDefault();const f=imgFrom(e.dataTransfer);if(f)addPhoto(f)});
 
 /* add item */
