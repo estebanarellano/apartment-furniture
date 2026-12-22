@@ -351,7 +351,7 @@ function formHtml(){const f=addForm;return `<div class="form" id="o-form"><span 
  <label class="lab mono" for="o-name">What is it</label><div class="fld"><input id="o-name" value="${esc(f.name)}" placeholder="Brand, model, store"></div>
  <label class="lab mono" for="o-price">Price each</label><div class="fld"><span>$</span><input id="o-price" inputmode="decimal" value="${esc(f.price)}" placeholder="0"></div>
  <div class="photo"><div class="oimg mono" id="o-prev">${f.photo?img(f.photo):'No photo'}</div><label class="btn mono" for="o-file">${f.photo?'Change photo':'Choose photo'}</label><input type="file" id="o-file" accept="image/*" hidden>${f.photo?'<button class="btn mono" id="o-nophoto">Remove</button>':''}</div>
- ${f.photo?'':'<div class="paste mono" id="o-paste" contenteditable="true" role="textbox" aria-label="Paste a copied photo" inputmode="none">Or paste a copied photo here</div>'}<div class="note mono" id="o-up"></div>
+ ${f.photo?'':'<div class="paste mono" id="o-paste" contenteditable="true" role="textbox" aria-label="Paste a copied photo" inputmode="none">Or paste a copied photo here</div>'}<div class="note mono" id="o-up">${esc(f.upMsg||'')}</div>
  <label class="lab mono" for="o-notes">Notes</label><textarea id="o-notes" placeholder="Size, color, delivery">${esc(f.notes)}</textarea>
  <label class="lab mono" style="display:flex;gap:10px;align-items:center;min-height:44px;color:var(--ink)"><input type="checkbox" id="o-pick" ${f.pick?'checked':''} style="width:22px;height:22px;accent-color:#111"> Choose this one for the item</label>
  <div class="oact" style="margin-top:8px"><button class="btn main mono" id="o-save">Save option</button><button class="btn mono" id="o-cancel">Cancel</button></div><div class="err mono" id="o-err"></div></div>`}
@@ -364,17 +364,18 @@ function scheduleLookup(){clearTimeout(lookT);lookT=setTimeout(doLookup,700)}
 const WALL=/\b(log ?in|log into|sign ?in|sign up|access denied|just a moment|attention required|are you a robot|captcha|verify you are|page not found|forbidden)\b/i;
 const cleanTitle=t=>{t=String(t||'').replace(/\s+/g,' ').trim();if(!t||WALL.test(t)||/^(facebook|instagram|marketplace|facebook marketplace)$/i.test(t))return '';
  return t.replace(/^marketplace\s*[-–·|]\s*/i,'').replace(/\s*[|–-]\s*facebook( marketplace)?\s*$/i,'').trim()};
+const FBNAME='Facebook Marketplace listing';
 const isFB=u=>{try{return /(^|\.)(facebook\.com|fb\.com|fb\.me)$/i.test(new URL(u).hostname)}catch(e){return false}};
 async function doLookup(){if(!addForm)return;readForm();const u=safeUrl(addForm.link);if(!u||u===addForm.looked)return;addForm.looked=u;const seq=++lookSeq;
- const n=$('#o-look');if(n)n.textContent='Looking at the page…';const fb=isFB(u);
+ const n=$('#o-look');if(n)n.textContent='Looking at the page…';const fb=isFB(u);if(fb)ocrWorker().catch(()=>{});
  try{const r=await call({action:'lookup',url:u});if(!addForm||seq!==lookSeq)return;readForm();const got=[];
   const title=cleanTitle(r.title),wall=fb?!title:(!!r.title&&!title);
   if(r.image&&!wall&&!addForm.photo){addForm.photo=r.image;got.push('photo')}
   if(title&&!addForm.name.trim()){addForm.name=title;got.push('name')}
   if(!wall&&r.price!==''&&r.price!=null&&String(addForm.price).trim()===''){addForm.price=String(r.price);got.push('price')}
-  if(fb&&!addForm.name.trim())addForm.name='Facebook Marketplace listing';
-  addForm.look=got.length?'Filled in the '+got.join(', ')+' from the link. Check it looks right':fb?'Facebook hides listings behind a login. Paste a screenshot and add the price':'That store didn’t share its details. Add a photo yourself';renderOpts(true)}
- catch(e){if(addForm&&seq===lookSeq){if(fb&&!addForm.name.trim())addForm.name='Facebook Marketplace listing';addForm.look=fb?'Facebook hides listings behind a login. Paste a screenshot and add the price':'Couldn’t read that page. Add a photo yourself';renderOpts(true)}}}
+  if(fb&&!addForm.name.trim())addForm.name=FBNAME;
+  addForm.look=got.length?'Filled in the '+got.join(', ')+' from the link. Check it looks right':fb?'Facebook hides listings from other sites. Add a screenshot of the listing to fill in the name and price':'That store didn’t share its details. Add a photo yourself';renderOpts(true)}
+ catch(e){if(addForm&&seq===lookSeq){if(fb&&!addForm.name.trim())addForm.name=FBNAME;addForm.look=fb?'Facebook hides listings from other sites. Add a screenshot of the listing to fill in the name and price':'Couldn’t read that page. Add a photo yourself';renderOpts(true)}}}
 
 sh.addEventListener('click',e=>{
  const t=e.target.closest('button');if(!t)return;const id=openId,it=items.get(id);if(!it)return;
@@ -414,13 +415,33 @@ sh.addEventListener('change',e=>{const t=e.target;const id=openId;
  if(t.id==='o-file'&&t.files[0])addPhoto(t.files[0])});
 
 /* photos */
-async function shrink(file){
- const bm=await createImageBitmap(file);const s=Math.min(1,1100/Math.max(bm.width,bm.height));const c=document.createElement('canvas');c.width=Math.round(bm.width*s);c.height=Math.round(bm.height*s);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+function shrink(bm){const s=Math.min(1,1100/Math.max(bm.width,bm.height));const c=document.createElement('canvas');c.width=Math.round(bm.width*s);c.height=Math.round(bm.height*s);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
  return c.toDataURL('image/jpeg',.82).split(',')[1]}
-async function addPhoto(file){if(!addForm)return;readForm();const up=$('#o-up');if(up)up.textContent='Adding photo…';
- try{const data=await shrink(file),local='data:image/jpeg;base64,'+data;const pv=$('#o-prev');if(pv)pv.innerHTML=`<img src="${local}" alt="">`;
-  const r=await call({action:'photo',data,type:'image/jpeg'});LOCAL.set(r.url,local);if(!addForm)return;readForm();addForm.photo=r.url;renderOpts(true);const u2=$('#o-up');if(u2)u2.textContent='Photo added. Tap Save option to keep it'}
- catch(err){const u=$('#o-up');if(u)u.textContent='Couldn’t add that photo. Try a different one'}}
+/* screenshots of listings (Facebook hides them from other sites): read the name and price off the picture, on this device */
+let tessP=null;
+const loadTess=()=>tessP||(tessP=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';sc.onload=ok;sc.onerror=()=>{tessP=null;no(new Error('ocr'))};document.head.appendChild(sc)}));
+let tessW=null;const ocrWorker=()=>tessW||(tessW=loadTess().then(()=>Tesseract.createWorker('eng')).catch(e=>{tessW=null;throw e}));
+async function readShot(bm){const w=await ocrWorker();const k=Math.min(1,1200/bm.width),c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+ const {data}=await w.recognize(c);return parseListing(data.text)}
+function parseListing(text){const L=String(text||'').split(/\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const pi=L.findIndex(x=>/^(US)?\$ ?\d[\d,]*(\.\d\d)?(?![\d,])/.test(x)||/^S\d[\d,]*$/.test(x)||/^free$/i.test(x));if(pi<0)return null;
+ const m=/^(?:US)?[$S] ?(\d[\d,]*(?:\.\d\d)?)/.exec(L[pi]),price=m?Number(m[1].replace(/,/g,'')):0;
+ const chrome=/^(marketplace|search|message|send|share|save|listed|details|condition|seller|hi,? is this|see translation|today|\d{1,2}:\d\d)/i;
+ const texty=x=>{const a=(x.match(/[a-z]/gi)||[]).length;return a>=2&&a/x.replace(/ /g,'').length>=.6&&/[a-z]{3}|\d/i.test(x)&&!chrome.test(x)&&!/^\d+ ?\/ ?\d+$/.test(x)};
+ const t=[];for(let i=pi-1;i>=0&&t.length<2&&texty(L[i]);i--)t.unshift(L[i]);
+ return{title:t.join(' ').replace(/\s*[|·]\s*$/,'').slice(0,140),price}}
+async function addPhoto(file){if(!addForm)return;readForm();const f0=addForm,up=$('#o-up');if(up)up.textContent='Adding photo…';
+ try{const bm=await createImageBitmap(file),data=shrink(bm),local='data:image/jpeg;base64,'+data;const pv=$('#o-prev');if(pv)pv.innerHTML=`<img src="${local}" alt="">`;
+  const link=safeUrl(f0.link),blank=()=>!f0.name.trim()||f0.name===FBNAME||String(f0.price).trim()==='';
+  const ocr=(isFB(link||'')||(!link&&bm.height/bm.width>1.6))&&blank()?readShot(bm).catch(()=>null):null;
+  if(ocr&&up)up.textContent='Adding photo and reading the screenshot…';
+  const r=await call({action:'photo',data,type:'image/jpeg'});LOCAL.set(r.url,local);if(addForm!==f0)return;readForm();addForm.photo=r.url;
+  addForm.upMsg=ocr?'Photo added. Reading the screenshot…':'Photo added. Tap Save option to keep it';renderOpts(true);
+  if(!ocr)return;const got=await ocr;if(addForm!==f0)return;readForm();const g=[];
+  if(got&&got.title&&(!addForm.name.trim()||addForm.name===FBNAME)){addForm.name=got.title;g.push('name')}
+  if(got&&String(addForm.price).trim()===''){addForm.price=String(got.price);g.push('price')}
+  addForm.upMsg=g.length?'Read the '+g.join(' and ')+' from your screenshot. Check they look right, then tap Save option':'Couldn’t read a name or price from that picture. Type them in';renderOpts(true)}
+ catch(err){if(addForm!==f0)return;addForm.upMsg='Couldn’t add that photo. Try a different one';const u=$('#o-up');if(u)u.textContent=addForm.upMsg}}
 const imgFrom=dt=>{if(!dt)return null;for(const x of dt.items||[])if(x.kind==='file'&&/^image\//.test(x.type))return x.getAsFile();for(const f of dt.files||[])if(/^image\//.test(f.type))return f;return null};
 sh.addEventListener('paste',e=>{if(!addForm||!$('#o-form'))return;const f=imgFrom(e.clipboardData);
  if(f){e.preventDefault();addPhoto(f);return}
