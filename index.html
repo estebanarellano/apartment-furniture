@@ -180,14 +180,19 @@ const API='https://script.google.com/macros/s/AKfycbyVozd9Do_CUV2ccVIWp6xXLqXwg2
 // Shared rooms are fixed; anything else (like each person's bedroom) comes from the sheet, in sheet order
 const FIXED=[['Living room','#fa4e32'],['Kitchen','#2ad4c8'],['Den','#fc4aaf']],TAIL=[['Rooftop','#c0f156'],['Other','#bdbdbd']],EXTRA=['#f9e43e','#0099ff','#16db60','#ff9f1c','#8a5cff','#7fd1ff'];
 let ROOMS=[...FIXED,...TAIL],RC=Object.fromEntries(ROOMS);
-function setRooms(names){const known=new Set([...FIXED,...TAIL].map(r=>r[0])),ex=[];for(const n of names){const r=String(n||'').trim();if(r&&!known.has(r)&&!ex.includes(r))ex.push(r)}ROOMS=[...FIXED,...ex.map((r,i)=>[r,EXTRA[i%EXTRA.length]]),...TAIL];RC=Object.fromEntries(ROOMS)}
+function setRooms(names){const known=new Set([...FIXED,...TAIL].map(r=>r[0])),own=people.map(p=>p.name+"'s room"),ex=[];
+ for(const n of names){const r=String(n||'').trim();if(r&&!known.has(r)&&!own.includes(r)&&!ex.includes(r))ex.push(r)}
+ ROOMS=[...FIXED,...[...own,...ex].map((r,i)=>[r,EXTRA[i%EXTRA.length]]),...TAIL];RC=Object.fromEntries(ROOMS)}
 const STATUS=['Researching','Decided','Ordered','Arrived','Already own'];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>(n<0?'-':'')+'$'+Math.round(Math.abs(n)).toLocaleString('en-US');
 const num=v=>{const n=parseFloat(String(v??'').replace(/[$,\s]/g,''));return isFinite(n)?n:0};
 const safeUrl=u=>{u=String(u||'').trim();if(!u)return'';if(!/^https?:\/\//i.test(u))u='https://'+u;return /^https:\/\//i.test(u)?u:''};
-const img=u=>/^https:\/\//i.test(u||'')?`<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:'';
+const LOCAL=new Map();// photos uploaded from this device, shown from memory so they appear right away
+const imgSrc=u=>{u=String(u||'');const d=/^https:\/\/drive\.google\.com\/thumbnail\?id=([\w-]+)/i.exec(u);return d?`https://lh3.googleusercontent.com/d/${d[1]}=w1000`:u};
+const img=u=>LOCAL.has(u)?`<img src="${LOCAL.get(u)}" alt="">`:/^https:\/\//i.test(u||'')?`<img src="${esc(imgSrc(u))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="imgRetry(this)">`:'';
+function imgRetry(el){const n=+(el.dataset.n||0);if(n>=6)return;const base=el.dataset.base||el.src.replace(/[?&]r=\d+$/,'');el.dataset.base=base;el.dataset.n=n+1;setTimeout(()=>{if(el.isConnected)el.src=base+(base.includes('?')?'&':'?')+'r='+Date.now()},1500*(n+1))}
 const uid=p=>p+'-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
 
@@ -274,11 +279,11 @@ function renderList(){
  const groups=[];for(const it of list){const r=roomOf(it);let g=groups.find(x=>x.r===r);if(!g)groups.push(g={r,items:[]});g.items.push(it)}
  L.innerHTML=groups.map(g=>{const gt=g.items.reduce((a,it)=>a+(personF?owe(it,personF):total(it)),0);
   return `<section class="grp" style="--rc:${RC[g.r]}"><div class="gh"><h2><span class="sq"></span>${esc(g.r)}</h2><span class="mono">${money(gt)}</span></div>`+g.items.map(it=>{
-   const o=optOf(it),n=optsFor(it.id).length,t=total(it),pp=payers(it),np=pp.filter(p=>it.paid?.[p.id]).length;
+   const o=optOf(it),n=optsFor(it.id).length,ph=(o&&o.photo?o:optsFor(it.id).find(x=>x.photo)||{}).photo,t=total(it),pp=payers(it),np=pp.filter(p=>it.paid?.[p.id]).length;
    const sub=(o?`<span class="ch">${esc(o.name||'Chosen option')}</span>`:(n?`${n} option${n>1?'s':''}`:'Estimate'))+' · '+esc(split(it));
    const ptxt=t>0&&pp.length&&np?`<small class="pd mono">${np===pp.length?'Paid':np+'/'+pp.length+' paid'}</small>`:'';
    const right=personF?`${money(owe(it,personF))}${it.paid?.[personF]&&t>0?'<small class="pd mono">Paid</small>':`<small class="mono">of ${money(t)}</small>`}`:`${money(t)}${ptxt||`<small class="mono">${it.status&&it.status!=='Researching'?esc(it.status):(num(it.qty)>1?'×'+num(it.qty):'')}</small>`}`;
-   return `<button class="row" data-id="${esc(it.id)}"><span class="th ${o&&o.photo?'':'dot'}" style="--rc:${RC[g.r]}">${o&&o.photo?img(o.photo):''}</span><span class="mid"><b>${esc(it.name||'Untitled')}</b><small class="mono">${sub}</small></span><span class="amt">${right}</span></button>`}).join('')+'</section>'}).join('')}
+   return `<button class="row" data-id="${esc(it.id)}"><span class="th ${ph?'':'dot'}" style="--rc:${RC[g.r]}">${ph?img(ph):''}</span><span class="mid"><b>${esc(it.name||'Untitled')}</b><small class="mono">${sub}</small></span><span class="amt">${right}</span></button>`}).join('')+'</section>'}).join('')}
 function renderMain(){renderTop();renderChips();renderList()}
 
 document.addEventListener('click',e=>{
@@ -413,8 +418,9 @@ async function shrink(file){
  const bm=await createImageBitmap(file);const s=Math.min(1,1100/Math.max(bm.width,bm.height));const c=document.createElement('canvas');c.width=Math.round(bm.width*s);c.height=Math.round(bm.height*s);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
  return c.toDataURL('image/jpeg',.82).split(',')[1]}
 async function addPhoto(file){if(!addForm)return;readForm();const up=$('#o-up');if(up)up.textContent='Adding photo…';
- try{const data=await shrink(file);const r=await call({action:'photo',data,type:'image/jpeg'});if(!addForm)return;readForm();addForm.photo=r.url;renderOpts(true)}
- catch(err){const u=$('#o-up');if(u)u.textContent='Couldn’t add that photo'}}
+ try{const data=await shrink(file),local='data:image/jpeg;base64,'+data;const pv=$('#o-prev');if(pv)pv.innerHTML=`<img src="${local}" alt="">`;
+  const r=await call({action:'photo',data,type:'image/jpeg'});LOCAL.set(r.url,local);if(!addForm)return;readForm();addForm.photo=r.url;renderOpts(true);const u2=$('#o-up');if(u2)u2.textContent='Photo added. Tap Save option to keep it'}
+ catch(err){const u=$('#o-up');if(u)u.textContent='Couldn’t add that photo. Try a different one'}}
 const imgFrom=dt=>{if(!dt)return null;for(const x of dt.items||[])if(x.kind==='file'&&/^image\//.test(x.type))return x.getAsFile();for(const f of dt.files||[])if(/^image\//.test(f.type))return f;return null};
 sh.addEventListener('paste',e=>{if(!addForm||!$('#o-form'))return;const f=imgFrom(e.clipboardData);
  if(f){e.preventDefault();addPhoto(f);return}
