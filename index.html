@@ -66,6 +66,13 @@ label.oimg{cursor:pointer}
 .buys li{border-top:1.5px solid var(--line)}.buys li:last-child{border-bottom:1.5px solid var(--line)}
 .buys .lk{display:block;width:100%;padding:10px 0;text-decoration:none;min-height:48px}
 .buys .lk b{display:block;font-size:16px}.buys .lk small{display:block;color:var(--mute);margin-top:3px}
+.tools{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;min-height:40px;color:var(--mute)}
+.tools button{border:1.5px solid var(--line);background:var(--bg);padding:6px 12px;min-height:40px;margin-left:auto}
+.tools button[aria-pressed=true]{background:var(--ink);color:#fff}
+.rowe{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--soft)}
+.rowe .row{flex:1;min-width:0;border-bottom:0}
+.rx{flex:none;width:48px;height:48px;border:1.5px solid var(--red);background:var(--bg);color:var(--red);font-size:26px;line-height:1;padding:0}
+.rx:active{background:var(--red);color:#fff}
 </style>
 </head>
 <body>
@@ -226,7 +233,7 @@ const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:
 let CODE=LS.get('af-code')||'';
 let people=[];
 const items=new Map(),opts=new Map();
-let roomF='All',personF=null,openId=null,loaded=false,addForm=null,confirmDel=false,ledgerOn=false;
+let roomF='All',personF=null,openId=null,loaded=false,addForm=null,confirmDel=false,ledgerOn=false,editMode=false,delBatch=[];
 
 /* ---------- math ---------- */
 const optOf=it=>{const o=it.pick&&opts.get(it.pick);return o&&o.item===it.id?o:null};
@@ -279,7 +286,7 @@ async function load(){
   const so=new Set();for(const r of j.options||[]){const o=normOpt(r);so.add(o.id);if(pend.has('o'+o.id))continue;opts.set(o.id,o)}
   for(const id of [...opts.keys()])if(!so.has(id)&&!pend.has('o'+id))opts.delete(id);
   setRooms([...(j.items||[]).map(r=>r.room),...[...items.values()].map(it=>it.room)]);
-  loaded=true;lastLoad=Date.now();$('#add').hidden=false;$('#pay').hidden=$('#sum').hidden=false;if(!inflight)setStatus('Synced '+clock());renderMain();refreshSheet()}
+  loaded=true;lastLoad=Date.now();$('#add').hidden=editMode;$('#pay').hidden=$('#sum').hidden=false;if(!inflight)setStatus('Synced '+clock());renderMain();refreshSheet()}
  catch(e){if(e.code==='code'){LS.del('af-code');CODE='';gate('That code didn’t work. Try again.')}else setStatus(e.code?String(e.message).slice(0,48):'Offline. Retrying',true)}
  finally{loading=false}}
 setInterval(()=>{if(document.visibilityState==='visible'&&Date.now()-lastLoad>15000)load()},5000);
@@ -312,14 +319,20 @@ function renderList(){
  const list=sorted().filter(it=>(roomF==='All'||roomOf(it)===roomF)&&(!personF||num(it.pay?.[personF])>0));
  if(!items.size){L.innerHTML='<p class="empty mono">Nothing on the list yet</p>';return}
  if(!list.length){L.innerHTML='<p class="empty mono">Nothing here</p>';return}
+ const tools=`<div class="tools mono">${editMode?'<span>Tap × to delete. You can undo</span>':''}<button id="editT" aria-pressed="${editMode}">${editMode?'Done':'Delete items'}</button></div>`;
  const groups=[];for(const it of list){const r=roomOf(it);let g=groups.find(x=>x.r===r);if(!g)groups.push(g={r,items:[]});g.items.push(it)}
- L.innerHTML=groups.map(g=>{const gt=g.items.reduce((a,it)=>a+(personF?owe(it,personF):total(it)),0);
+ L.innerHTML=tools+groups.map(g=>{const gt=g.items.reduce((a,it)=>a+(personF?owe(it,personF):total(it)),0);
   return `<section class="grp" style="--rc:${RC[g.r]}"><div class="gh"><h2><span class="sq"></span>${esc(g.r)}</h2><span class="mono">${money(gt)}</span></div>`+g.items.map(it=>{
    const o=optOf(it),n=optsFor(it.id).length,ph=(o&&o.photo?o:optsFor(it.id).find(x=>x.photo)||{}).photo,t=total(it),pp=payers(it),np=pp.filter(p=>settled(it,p.id)).length,bb=buyer(it);
    const sub=(o?`<span class="ch">${esc(o.name||'Chosen option')}</span>`:(n?`${n} option${n>1?'s':''}`:'Estimate'))+' · '+esc(split(it));
    const ptxt=bb&&t>0?`<small class="pd mono">${np===pp.length?'Settled':esc(nameOf(bb))+' bought'}</small>`:'';
    const right=personF?`${money(owe(it,personF))}${settled(it,personF)&&t>0?'<small class="pd mono">Paid</small>':`<small class="mono">of ${money(t)}</small>`}`:`${money(t)}${ptxt||`<small class="mono">${it.status&&it.status!=='Researching'?esc(it.status):(num(it.qty)>1?'×'+num(it.qty):'')}</small>`}`;
-   return `<button class="row" data-id="${esc(it.id)}"><span class="th ${ph?'':'dot'}" style="--rc:${RC[g.r]}">${ph?img(ph):''}</span><span class="mid"><b>${esc(it.name||'Untitled')}</b><small class="mono">${sub}</small></span><span class="amt">${right}</span></button>`}).join('')+'</section>'}).join('')}
+   const rowH=`<button class="row" data-id="${esc(it.id)}"><span class="th ${ph?'':'dot'}" style="--rc:${RC[g.r]}">${ph?img(ph):''}</span><span class="mid"><b>${esc(it.name||'Untitled')}</b><small class="mono">${sub}</small></span><span class="amt">${right}</span></button>`;
+   return editMode?`<div class="rowe">${rowH}<button class="rx" data-del="${esc(it.id)}" aria-label="Delete ${esc(it.name||'Untitled')}">×</button></div>`:rowH}).join('')+'</section>'}).join('')}
+// Delete straight from the list; one undo brings back everything deleted since delete mode was switched on
+function quickDel(id){const it=items.get(id);if(!it)return;const os=optsFor(id);
+ items.delete(id);clearTimeout(timers[id]);delete timers[id];for(const o of os){opts.delete(o.id);delOpt(o.id)}delItem(id);delBatch.push([it,os]);renderMain();
+ const B=delBatch.slice();snack(B.length===1?'Deleted “'+(it.name||'Untitled')+'”':B.length+' items deleted',()=>{for(const [x,xo] of B){items.set(x.id,x);saveItem(x.id);for(const o of xo){opts.set(o.id,o);saveOpt(o)}}delBatch=delBatch.filter(b=>!B.includes(b));renderMain()})}
 function renderMain(){renderTop();renderChips();renderList();if(ledgerOn)buildLedger()}
 
 document.addEventListener('click',e=>{
@@ -328,6 +341,8 @@ document.addEventListener('click',e=>{
  if(e.target.closest('#ledger')){openLedger();return}
  if(e.target.closest('#clearP')){personF=null;renderMain();return}
  if(e.target.closest('#nobody')){personF=null;roomF='All';renderMain();const it=sorted().find(x=>!wsum(x)&&total(x)>0);if(it)openItem(it.id);return}
+ if(e.target.closest('#editT')){editMode=!editMode;delBatch=[];$('#add').hidden=editMode;renderMain();return}
+ const x=e.target.closest('.rx');if(x){quickDel(x.dataset.del);return}
  const r=e.target.closest('.row');if(r){openItem(r.dataset.id);return}
 });
 
