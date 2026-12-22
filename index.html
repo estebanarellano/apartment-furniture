@@ -415,33 +415,47 @@ sh.addEventListener('change',e=>{const t=e.target;const id=openId;
  if(t.id==='o-file'&&t.files[0])addPhoto(t.files[0])});
 
 /* photos */
-function shrink(bm){const s=Math.min(1,1100/Math.max(bm.width,bm.height));const c=document.createElement('canvas');c.width=Math.round(bm.width*s);c.height=Math.round(bm.height*s);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+function shrink(bm,r){r=r||{x:0,y:0,w:bm.width,h:bm.height};const s=Math.min(1,1100/Math.max(r.w,r.h));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(r.w*s));c.height=Math.max(1,Math.round(r.h*s));c.getContext('2d').drawImage(bm,r.x,r.y,r.w,r.h,0,0,c.width,c.height);
  return c.toDataURL('image/jpeg',.82).split(',')[1]}
 /* screenshots of listings (Facebook hides them from other sites): read the name and price off the picture, on this device */
 let tessP=null;
 const loadTess=()=>tessP||(tessP=new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';sc.onload=ok;sc.onerror=()=>{tessP=null;no(new Error('ocr'))};document.head.appendChild(sc)}));
 let tessW=null;const ocrWorker=()=>tessW||(tessW=loadTess().then(()=>Tesseract.createWorker('eng')).catch(e=>{tessW=null;throw e}));
 async function readShot(bm){const w=await ocrWorker();const k=Math.min(1,1200/bm.width),c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
- const {data}=await w.recognize(c);return parseListing(data.text)}
-function parseListing(text){const L=String(text||'').split(/\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const {data}=await w.recognize(c);return parseListing((data.lines||[]).map(l=>({t:l.text,b:{x0:l.bbox.x0/k,y0:l.bbox.y0/k,x1:l.bbox.x1/k,y1:l.bbox.y1/k}})))}
+function parseListing(src){const R=(Array.isArray(src)?src:String(src||'').split(/\n/).map(t=>({t}))).map(l=>({t:String(l.t||'').replace(/\s+/g,' ').trim(),b:l.b})).filter(l=>l.t),L=R.map(l=>l.t);
  const pi=L.findIndex(x=>/^(US)?\$ ?\d[\d,]*(\.\d\d)?(?![\d,])/.test(x)||/^S\d[\d,]*$/.test(x)||/^free$/i.test(x));if(pi<0)return null;
  const m=/^(?:US)?[$S] ?(\d[\d,]*(?:\.\d\d)?)/.exec(L[pi]),price=m?Number(m[1].replace(/,/g,'')):0;
- const chrome=/^(marketplace|search|message|send|share|save|listed|details|condition|seller|hi,? is this|see translation|today|\d{1,2}:\d\d)/i;
+ const chrome=/^(facebook|marketplace|search|message|send|share|save|listed|details|condition|seller|hi,? is this|see translation|today|\d{1,2}:\d\d)/i;
  const texty=x=>{const a=(x.match(/[a-z]/gi)||[]).length;return a>=2&&a/x.replace(/ /g,'').length>=.6&&/[a-z]{3}|\d/i.test(x)&&!chrome.test(x)&&!/^\d+ ?\/ ?\d+$/.test(x)};
- const t=[];for(let i=pi-1;i>=0&&t.length<2&&texty(L[i]);i--)t.unshift(L[i]);
- return{title:t.join(' ').replace(/\s*[|·]\s*$/,'').slice(0,140),price}}
-async function addPhoto(file){if(!addForm)return;readForm();const f0=addForm,up=$('#o-up');if(up)up.textContent='Adding photo…';
- try{const bm=await createImageBitmap(file),data=shrink(bm),local='data:image/jpeg;base64,'+data;const pv=$('#o-prev');if(pv)pv.innerHTML=`<img src="${local}" alt="">`;
-  const link=safeUrl(f0.link),blank=()=>!f0.name.trim()||f0.name===FBNAME||String(f0.price).trim()==='';
-  const ocr=(isFB(link||'')||(!link&&bm.height/bm.width>1.6))&&blank()?readShot(bm).catch(()=>null):null;
-  if(ocr&&up)up.textContent='Adding photo and reading the screenshot…';
-  const r=await call({action:'photo',data,type:'image/jpeg'});LOCAL.set(r.url,local);if(addForm!==f0)return;readForm();addForm.photo=r.url;
-  addForm.upMsg=ocr?'Photo added. Reading the screenshot…':'Photo added. Tap Save option to keep it';renderOpts(true);
-  if(!ocr)return;const got=await ocr;if(addForm!==f0)return;readForm();const g=[];
+ const near=(i,j)=>{const a=R[i].b,b=R[j].b;if(!a||!b)return true;const h=b.y1-b.y0;return b.y0-a.y1<h*1.2&&Math.abs(a.x0-b.x0)<h*2};
+ const t=[];let ti=pi;for(let i=pi-1;i>=0&&t.length<2&&texty(L[i])&&(i===pi-1||near(i,ti));i--){t.unshift(L[i]);ti=i}
+ return{title:t.join(' ').replace(/\s*[|·]\s*$/,'').slice(0,140),price,at:R[ti].b||null}}
+// Finds the listing photo in a screenshot: above the title on a phone, or left of the details panel on a computer
+function findPhoto(bm,at){if(!at)return null;const W=bm.width,H=bm.height;
+ const R=at.x0>W*.45?{x:0,y:0,w:Math.max(8,at.x0-W*.02),h:H}:{x:0,y:0,w:W,h:Math.max(8,at.y0-H*.01)};
+ const s=Math.min(1,320/Math.max(R.w,R.h)),cw=Math.max(1,Math.round(R.w*s)),ch=Math.max(1,Math.round(R.h*s));
+ const c=document.createElement('canvas');c.width=cw;c.height=ch;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bm,R.x,R.y,R.w,R.h,0,0,cw,ch);const d=x.getImageData(0,0,cw,ch).data;
+ const b1=document.createElement('canvas');b1.width=b1.height=1;const bx=b1.getContext('2d',{willReadFrequently:true});bx.drawImage(bm,Math.max(0,at.x0-10),Math.round((at.y0+at.y1)/2),1,1,0,0,1,1);const bg=bx.getImageData(0,0,1,1).data;
+ const st=(x0,x1,y0,y1)=>{let n=0,nb=0,s1=0,s2=0;for(let y=y0;y<=y1;y++)for(let xx=x0;xx<=x1;xx++){const i=(y*cw+xx)*4,r=d[i],g=d[i+1],b=d[i+2];n++;if(Math.max(Math.abs(r-bg[0]),Math.abs(g-bg[1]),Math.abs(b-bg[2]))<28)nb++;const l=.3*r+.59*g+.11*b;s1+=l;s2+=l*l}const m=s1/n;return{fb:nb/n,sd:Math.sqrt(Math.max(0,s2/n-m*m))}};
+ const gap=Math.max(2,Math.round(ch*.03));let best=null,r0=-1,last=-1;
+ for(let y=0;y<=ch;y++){const ok=y<ch&&(()=>{const q=st(0,cw-1,y,y);return q.fb<.5&&q.sd>2.5})();
+  if(ok){if(r0<0||y-last>gap+1)r0=y;last=y;if(!best||last-r0>best[1]-best[0])best=[r0,last]}}
+ if(!best||best[1]-best[0]+1<ch*.15)return null;
+ const bh=best[1]-best[0],col=xx=>{const q=st(xx,xx,best[0]+Math.round(bh*.1),best[1]-Math.round(bh*.2));return q.sd>2.5&&q.fb<.9};/* skip the bottom, where photo counters sit */let c0=0,c1=cw-1;while(c0<c1&&!col(c0))c0++;while(c1>c0&&!col(c1))c1--;
+ if(c1-c0+1<cw*.25)return null;
+ const out={x:R.x+(c0+1)/s,y:R.y+(best[0]+1)/s,w:(c1-c0-1)/s,h:(best[1]-best[0]-1)/s};return out.w>40&&out.h>40?out:null}
+async function addPhoto(file){if(!addForm)return;readForm();const f0=addForm,say=t=>{const u=$('#o-up');if(u)u.textContent=t};say('Adding photo…');
+ try{const bm=await createImageBitmap(file),show=u=>{const p=$('#o-prev');if(p)p.innerHTML=`<img src="${u}" alt="">`};
+  const link=safeUrl(f0.link),shot=isFB(link||'')||(!link&&bm.height/bm.width>1.6);let got=null,rect=null;
+  if(shot){show('data:image/jpeg;base64,'+shrink(bm));say('Reading the screenshot…');got=await readShot(bm).catch(()=>null);if(addForm!==f0)return;if(got)rect=findPhoto(bm,got.at)}
+  const data=shrink(bm,rect),local='data:image/jpeg;base64,'+data;show(local);say(rect?'Cropped the photo. Saving it…':'Adding photo…');
+  const r=await call({action:'photo',data,type:'image/jpeg'});LOCAL.set(r.url,local);if(addForm!==f0)return;readForm();addForm.photo=r.url;const g=[];
   if(got&&got.title&&(!addForm.name.trim()||addForm.name===FBNAME)){addForm.name=got.title;g.push('name')}
   if(got&&String(addForm.price).trim()===''){addForm.price=String(got.price);g.push('price')}
-  addForm.upMsg=g.length?'Read the '+g.join(' and ')+' from your screenshot. Check they look right, then tap Save option':'Couldn’t read a name or price from that picture. Type them in';renderOpts(true)}
- catch(err){if(addForm!==f0)return;addForm.upMsg='Couldn’t add that photo. Try a different one';const u=$('#o-up');if(u)u.textContent=addForm.upMsg}}
+  addForm.upMsg=!shot?'Photo added. Tap Save option to keep it':(g.length?'Read the '+g.join(' and ')+' from your screenshot':got?'Read your screenshot':'Couldn’t read a name or price from that picture. Type them in')+(got?(rect?' and cropped out the listing photo':'. Couldn’t find the listing photo in it, so it’s using the whole screenshot')+'. Check it all looks right, then tap Save option':'');
+  renderOpts(true)}
+ catch(err){if(addForm!==f0)return;addForm.upMsg='Couldn’t add that photo. Try a different one';say(addForm.upMsg)}}
 const imgFrom=dt=>{if(!dt)return null;for(const x of dt.items||[])if(x.kind==='file'&&/^image\//.test(x.type))return x.getAsFile();for(const f of dt.files||[])if(/^image\//.test(f.type))return f;return null};
 sh.addEventListener('paste',e=>{if(!addForm||!$('#o-form'))return;const f=imgFrom(e.clipboardData);
  if(f){e.preventDefault();addPhoto(f);return}
