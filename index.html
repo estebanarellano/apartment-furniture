@@ -177,8 +177,10 @@ textarea:focus{outline:none;border-color:var(--blue)}
 /* After deploying the Apps Script web app, paste its URL here. */
 const API='https://script.google.com/macros/s/AKfycbyVozd9Do_CUV2ccVIWp6xXLqXwg2IlYPR55F5NielzNucj48NJ5Wd1aJ1_k5HcLO2r/exec';
 
-const ROOMS=[['Living room','#fa4e32'],['Kitchen','#2ad4c8'],['Den','#fc4aaf'],['Bedroom 1','#f9e43e'],['Bedroom 3','#0099ff'],['Bedroom 4','#16db60'],['Rooftop','#c0f156'],['Other','#bdbdbd']];
-const RC=Object.fromEntries(ROOMS);
+// Shared rooms are fixed; anything else (like each person's bedroom) comes from the sheet, in sheet order
+const FIXED=[['Living room','#fa4e32'],['Kitchen','#2ad4c8'],['Den','#fc4aaf']],TAIL=[['Rooftop','#c0f156'],['Other','#bdbdbd']],EXTRA=['#f9e43e','#0099ff','#16db60','#ff9f1c','#8a5cff','#7fd1ff'];
+let ROOMS=[...FIXED,...TAIL],RC=Object.fromEntries(ROOMS);
+function setRooms(names){const known=new Set([...FIXED,...TAIL].map(r=>r[0])),ex=[];for(const n of names){const r=String(n||'').trim();if(r&&!known.has(r)&&!ex.includes(r))ex.push(r)}ROOMS=[...FIXED,...ex.map((r,i)=>[r,EXTRA[i%EXTRA.length]]),...TAIL];RC=Object.fromEntries(ROOMS)}
 const STATUS=['Researching','Decided','Ordered','Arrived','Already own'];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -236,6 +238,7 @@ async function load(){
   for(const id of [...items.keys()])if(!si.has(id)&&!pend.has('i'+id)&&!timers[id])items.delete(id);
   const so=new Set();for(const r of j.options||[]){const o=normOpt(r);so.add(o.id);if(pend.has('o'+o.id))continue;opts.set(o.id,o)}
   for(const id of [...opts.keys()])if(!so.has(id)&&!pend.has('o'+id))opts.delete(id);
+  setRooms([...(j.items||[]).map(r=>r.room),...[...items.values()].map(it=>it.room)]);
   loaded=true;lastLoad=Date.now();$('#add').hidden=false;$('#pay').hidden=$('#sum').hidden=false;if(!inflight)setStatus('Synced '+clock());renderMain();refreshSheet()}
  catch(e){if(e.code==='code'){LS.del('af-code');CODE='';gate('That code didn’t work. Try again.')}else setStatus(e.code?String(e.message).slice(0,48):'Offline. Retrying',true)}
  finally{loading=false}}
