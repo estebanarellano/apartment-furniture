@@ -355,14 +355,21 @@ function readForm(){for(const k of['name','price','link','notes']){const el=$('#
 /* link lookup: photo, name, price from the product page */
 let lookT=null,lookSeq=0;
 function scheduleLookup(){clearTimeout(lookT);lookT=setTimeout(doLookup,700)}
+// Pages that hide behind a login (Facebook Marketplace) or a bot check send back their own title, not the item's
+const WALL=/\b(log ?in|log into|sign ?in|sign up|access denied|just a moment|attention required|are you a robot|captcha|verify you are|page not found|forbidden)\b/i;
+const cleanTitle=t=>{t=String(t||'').replace(/\s+/g,' ').trim();if(!t||WALL.test(t)||/^(facebook|instagram|marketplace|facebook marketplace)$/i.test(t))return '';
+ return t.replace(/^marketplace\s*[-–·|]\s*/i,'').replace(/\s*[|–-]\s*facebook( marketplace)?\s*$/i,'').trim()};
+const isFB=u=>{try{return /(^|\.)(facebook\.com|fb\.com|fb\.me)$/i.test(new URL(u).hostname)}catch(e){return false}};
 async function doLookup(){if(!addForm)return;readForm();const u=safeUrl(addForm.link);if(!u||u===addForm.looked)return;addForm.looked=u;const seq=++lookSeq;
- const n=$('#o-look');if(n)n.textContent='Looking at the page…';
+ const n=$('#o-look');if(n)n.textContent='Looking at the page…';const fb=isFB(u);
  try{const r=await call({action:'lookup',url:u});if(!addForm||seq!==lookSeq)return;readForm();const got=[];
-  if(r.image&&!addForm.photo){addForm.photo=r.image;got.push('photo')}
-  if(r.title&&!addForm.name.trim()){addForm.name=r.title;got.push('name')}
-  if(r.price!==''&&r.price!=null&&String(addForm.price).trim()===''){addForm.price=String(r.price);got.push('price')}
-  addForm.look=got.length?'Filled in the '+got.join(', ')+' from the link. Check it looks right':'That store didn’t share its details. Add a photo yourself';renderOpts(true)}
- catch(e){if(addForm&&seq===lookSeq){addForm.look='Couldn’t read that page. Add a photo yourself';const n2=$('#o-look');if(n2)n2.textContent=addForm.look}}}
+  const title=cleanTitle(r.title),wall=fb?!title:(!!r.title&&!title);
+  if(r.image&&!wall&&!addForm.photo){addForm.photo=r.image;got.push('photo')}
+  if(title&&!addForm.name.trim()){addForm.name=title;got.push('name')}
+  if(!wall&&r.price!==''&&r.price!=null&&String(addForm.price).trim()===''){addForm.price=String(r.price);got.push('price')}
+  if(fb&&!addForm.name.trim())addForm.name='Facebook Marketplace listing';
+  addForm.look=got.length?'Filled in the '+got.join(', ')+' from the link. Check it looks right':fb?'Facebook hides listings behind a login. Paste a screenshot and add the price':'That store didn’t share its details. Add a photo yourself';renderOpts(true)}
+ catch(e){if(addForm&&seq===lookSeq){if(fb&&!addForm.name.trim())addForm.name='Facebook Marketplace listing';addForm.look=fb?'Facebook hides listings behind a login. Paste a screenshot and add the price':'Couldn’t read that page. Add a photo yourself';renderOpts(true)}}}
 
 sh.addEventListener('click',e=>{
  const t=e.target.closest('button');if(!t)return;const id=openId,it=items.get(id);if(!it)return;
