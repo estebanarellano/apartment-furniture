@@ -1,24 +1,27 @@
 /**
  * Apartment furniture: backend for the shared list at the GitHub Pages site.
- * It reads and writes the "App items", "App options" and "App people" tabs of the
- * Google Sheet this script is attached to, saves uploaded photos to Drive, and looks up a
- * product's main photo, name and price from its link.
+ * It reads and writes the "App items", "App options", "App people" and "App rooms" tabs of
+ * the Google Sheet this script is attached to (and creates any that are missing), saves
+ * uploaded photos to Drive, and looks up a product's main photo, name and price from its link.
  *
  * Open it from the sheet (Extensions > Apps Script) so it is attached to that sheet.
  * Deploy once: Deploy > New deployment > type "Web app",
  * Execute as "Me", Who has access "Anyone". Copy the Web app URL into the site.
  */
 
-// Set your own house code here before deploying. Everyone using the site types it once.
-// Keep it out of the public repo: only change it in the Apps Script editor.
-// After changing it: Deploy > Manage deployments > Edit > Version: New version > Deploy.
+// The house code lives in the sheet, in the "App settings" tab next to house_code (the tab is
+// created the first time this runs). Everyone using the site types it once. Keeping it in the
+// sheet means this file can be replaced as a whole on updates, and the code never reaches GitHub.
+// HOUSE_CODE below is only used when that cell is empty.
 const HOUSE_CODE = 'CHANGE-ME';
+const SETTINGS_TAB = 'App settings';
 
 const PHOTO_FOLDER = 'Apartment furniture photos';
 const TABS = {
   items:   { name: 'App items',   cols: ['id', 'room', 'name', 'qty', 'est', 'status', 'pick', 'pay', 'paid', 'notes', 'order', 'updated'] },
   options: { name: 'App options', cols: ['id', 'item', 'name', 'price', 'link', 'photo', 'notes', 'created'] },
-  people:  { name: 'App people',  cols: ['id', 'name'] }
+  people:  { name: 'App people',  cols: ['id', 'name'] },
+  rooms:   { name: 'App rooms',   cols: ['id', 'name', 'color', 'order'] }
 };
 const JSON_COLS = ['pay', 'paid'];
 
@@ -31,8 +34,9 @@ function doPost(e) {
 
 function handle_(p) {
   try {
-    if (!HOUSE_CODE || HOUSE_CODE === 'CHANGE-ME') return out_({ ok: false, error: 'Set HOUSE_CODE in the script first' });
-    if (String(p.code || '').trim().toLowerCase() !== HOUSE_CODE.toLowerCase()) return out_({ ok: false, error: 'code' });
+    const code = houseCode_();
+    if (!code) return out_({ ok: false, error: 'Set the house code in the App settings tab first' });
+    if (String(p.code || '').trim().toLowerCase() !== code.toLowerCase()) return out_({ ok: false, error: 'code' });
     const a = p.action || 'all';
     if (a === 'all') return out_(Object.assign({ ok: true, at: Date.now() }, readAll_()));
     if (a === 'save') return out_(locked_(() => { upsert_(p.kind, p.row); return { ok: true }; }));
@@ -43,6 +47,16 @@ function handle_(p) {
   } catch (err) {
     return out_({ ok: false, error: String((err && err.message) || err) });
   }
+}
+
+// Reads house_code from the "App settings" tab, making the tab if it isn't there yet.
+function houseCode_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SETTINGS_TAB);
+  if (!sh) { sh = ss.insertSheet(SETTINGS_TAB); sh.getRange(1, 1, 2, 2).setValues([['key', 'value'], ['house_code', '']]); }
+  const rows = sh.getDataRange().getValues();
+  for (const r of rows) if (String(r[0]).trim() === 'house_code' && String(r[1]).trim()) return String(r[1]).trim();
+  return HOUSE_CODE && HOUSE_CODE !== 'CHANGE-ME' ? HOUSE_CODE : '';
 }
 
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
@@ -70,7 +84,7 @@ function read_(kind) {
     return o;
   });
 }
-function readAll_() { return { items: read_('items'), options: read_('options'), people: read_('people') }; }
+function readAll_() { return { items: read_('items'), options: read_('options'), people: read_('people'), rooms: read_('rooms') }; }
 
 function cell_(k, v) {
   if (JSON_COLS.indexOf(k) >= 0) return JSON.stringify(v || {});
@@ -146,6 +160,7 @@ function lookup_(url) {
 
 // Run this once from the editor (select "authorize" and press Run) to grant access before deploying.
 function authorize() {
+  houseCode_();
   readAll_();
   folder_();
   UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true });

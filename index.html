@@ -75,6 +75,16 @@ label.oimg{cursor:pointer}
 .rx:active{background:var(--red);color:#fff}
 .rx{animation:pop .16s ease-out}@keyframes pop{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
 .row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.chip.plus{font-size:24px;line-height:1;font-weight:400;padding:8px 18px;border-right:0}
+.ghr{display:flex;align-items:baseline;gap:2px}
+.ge{border:0;background:none;padding:6px 0 6px 12px;min-height:32px;text-decoration:underline;text-underline-offset:3px;color:var(--mute);font-size:12px}
+.sw{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.swc{aspect-ratio:1;min-height:44px;border:1.5px solid var(--line);background:var(--c);padding:0;position:relative;display:grid;place-items:center;font-size:22px;cursor:pointer}
+.swc[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:3px}
+.swc input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;border:0;padding:0}
+.rprev{display:flex;align-items:center;gap:10px;border-bottom:2px solid var(--line);padding:4px 0 8px;font-size:24px;font-weight:700;letter-spacing:-.02em}
+.rprev .sq{width:12px;height:12px;background:var(--rc);border:1px solid var(--ink);flex:none}
+.danger{margin-top:28px;border-top:1.5px solid var(--soft);padding-top:14px}
 </style>
 </head>
 <body>
@@ -145,6 +155,7 @@ footer a,footer button{border:0;padding:8px 0;color:var(--ink);text-decoration:u
 .sh-top{display:flex;gap:0;align-items:stretch;position:sticky;top:0;background:var(--bg);z-index:2;border-bottom:1.5px solid var(--line);margin:0 -16px;padding:0}
 .sh-top select{flex:1;border:0;border-right:1.5px solid var(--line);padding:0 36px 0 16px;min-height:50px;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23111' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 14px center;appearance:none;-webkit-appearance:none}
 .x{border:0;width:54px;font-size:24px;line-height:1}
+.sh-top>span{flex:1;display:flex;align-items:center;padding:0 16px;min-height:50px;border-right:1.5px solid var(--line)}
 .nm{width:100%;font-size:28px;font-weight:700;letter-spacing:-.02em;border:0;border-bottom:2px solid var(--line);background:none;padding:14px 0 8px}
 .nm:focus{outline:none;border-color:var(--blue)}
 .sec{margin-top:22px}
@@ -215,11 +226,22 @@ textarea:focus{outline:none;border-color:var(--blue)}
 const API='https://script.google.com/macros/s/AKfycbyVozd9Do_CUV2ccVIWp6xXLqXwg2IlYPR55F5NielzNucj48NJ5Wd1aJ1_k5HcLO2r/exec';
 
 // Shared rooms are fixed; anything else (like each person's bedroom) comes from the sheet, in sheet order
+// Rooms are saved in the sheet ("App rooms": name, color, order). Until the backend has that tab,
+// they're worked out from the items, with these starting colors.
 const FIXED=[['Living room','#fa4e32'],['Kitchen','#2ad4c8'],['Den','#fc4aaf']],TAIL=[['Rooftop','#c0f156'],['Other','#bdbdbd']],EXTRA=['#f9e43e','#0099ff','#16db60','#ff9f1c','#8a5cff','#7fd1ff'];
-let ROOMS=[...FIXED,...TAIL],RC=Object.fromEntries(ROOMS);
-function setRooms(names){const known=new Set([...FIXED,...TAIL].map(r=>r[0])),own=people.map(p=>p.name+"'s room"),ex=[];
+const PALETTE=['#fa4e32','#fc4aaf','#f9e43e','#c0f156','#16db60','#2ad4c8','#0099ff','#7fd1ff','#8a5cff','#ff9f1c','#bdbdbd','#111111'];
+const okColor=c=>/^#[0-9a-f]{6}$/i.test(String(c||'').trim())?String(c).trim().toLowerCase():'#bdbdbd';
+const slug=t=>String(t||'').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'room';
+let ROOMS=[...FIXED,...TAIL],RC=Object.fromEntries(ROOMS),roomsDB=null,roomPend=0,seeded=false;
+function derivedRooms(names){const known=new Set([...FIXED,...TAIL].map(r=>r[0])),own=people.map(p=>p.name+"'s room"),ex=[];
  for(const n of names){const r=String(n||'').trim();if(r&&!known.has(r)&&!own.includes(r)&&!ex.includes(r))ex.push(r)}
- ROOMS=[...FIXED,...[...own,...ex].map((r,i)=>[r,EXTRA[i%EXTRA.length]]),...TAIL];RC=Object.fromEntries(ROOMS)}
+ return [...FIXED,...[...own,...ex].map((r,i)=>[r,EXTRA[i%EXTRA.length]]),...TAIL]}
+function setRooms(names){let list;
+ if(roomsDB){list=[...roomsDB].sort((a,b)=>num(a.order)-num(b.order)||String(a.name).localeCompare(b.name)).map(r=>[r.name,okColor(r.color)]);
+  const known=new Set(list.map(r=>r[0]));for(const n of names){const r=String(n||'').trim();if(r&&!known.has(r)){known.add(r);list.push([r,'#bdbdbd'])}}}
+ else list=derivedRooms(names);
+ ROOMS=list;RC=Object.fromEntries(ROOMS)}
+const itemRooms=()=>[...items.values()].map(it=>it.room);
 const STATUS=['Researching','Decided','Ordered','Arrived','Already own'];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -278,6 +300,8 @@ function saveItem(id){const it=items.get(id);if(!it)return;enqueue('i'+id,()=>ca
 function delItem(id){enqueue('i'+id,()=>call({action:'delete',kind:'items',id}))}
 function saveOpt(o){enqueue('o'+o.id,()=>call({action:'save',kind:'options',row:o}))}
 function delOpt(id){enqueue('o'+id,()=>call({action:'delete',kind:'options',id}))}
+function saveRoom(r){roomPend++;enqueue('r'+r.id,()=>call({action:'save',kind:'rooms',row:{id:r.id,name:r.name,color:r.color,order:r.order}})).finally(()=>{roomPend--})}
+function delRoom(id){roomPend++;enqueue('r'+id,()=>call({action:'delete',kind:'rooms',id})).finally(()=>{roomPend--})}
 
 let lastLoad=0,loading=false;
 async function load(){
@@ -288,7 +312,11 @@ async function load(){
   for(const id of [...items.keys()])if(!si.has(id)&&!pend.has('i'+id)&&!timers[id])items.delete(id);
   const so=new Set();for(const r of j.options||[]){const o=normOpt(r);so.add(o.id);if(pend.has('o'+o.id))continue;opts.set(o.id,o)}
   for(const id of [...opts.keys()])if(!so.has(id)&&!pend.has('o'+id))opts.delete(id);
-  setRooms([...(j.items||[]).map(r=>r.room),...[...items.values()].map(it=>it.room)]);
+  if(Array.isArray(j.rooms)){
+   if(!roomPend)roomsDB=j.rooms.filter(r=>r&&r.id!==''&&r.id!=null&&String(r.name||'').trim()).map(r=>({id:String(r.id),name:String(r.name).trim(),color:okColor(r.color),order:num(r.order)}));
+   if(!roomsDB.length&&!seeded){seeded=true;roomsDB=derivedRooms(itemRooms()).map(([name,color],i)=>({id:slug(name),name,color,order:i+1}));for(const r of roomsDB)saveRoom(r)}}
+  else roomsDB=null;
+  setRooms([...(j.items||[]).map(r=>r.room),...itemRooms()]);
   loaded=true;lastLoad=Date.now();$('#add').hidden=editMode;$('#pay').hidden=$('#sum').hidden=false;if(!inflight)setStatus('Synced '+clock());renderMain();refreshSheet()}
  catch(e){if(e.code==='code'){LS.del('af-code');CODE='';gate('That code didn’t work. Try again.')}else setStatus(e.code?String(e.message).slice(0,48):'Offline. Retrying',true)}
  finally{loading=false}}
@@ -314,18 +342,19 @@ function renderChips(){
  const by={};for(const it of items.values()){const r=roomOf(it);by[r]=(by[r]||0)+total(it)}
  const all=Object.values(by).reduce((a,b)=>a+b,0);
  $('#chips').innerHTML=`<button class="chip" data-r="All" aria-pressed="${roomF==='All'}">All <small>${money(all)}</small></button>`+
-  ROOMS.filter(([r])=>by[r]!=null||r===roomF).map(([r,c])=>`<button class="chip" data-r="${esc(r)}" aria-pressed="${roomF===r}" style="--rc:${c}"><span class="sq"></span>${esc(r)} <small>${money(by[r]||0)}</small></button>`).join('');
+  ROOMS.filter(([r])=>by[r]!=null||r===roomF||(roomsDB&&roomsDB.some(x=>x.name===r))).map(([r,c])=>`<button class="chip" data-r="${esc(r)}" aria-pressed="${roomF===r}" style="--rc:${c}"><span class="sq"></span>${esc(r)} <small>${money(by[r]||0)}</small></button>`).join('')+
+  '<button class="chip plus" id="addRoom" aria-label="Add a room">+</button>';
  const f=$('#filter'),pp=people.find(p=>p.id===personF);
  if(pp){f.hidden=false;f.innerHTML=`<span>Showing what ${esc(pp.name)} pays for</span><button id="clearP" class="mono">Show everything</button>`}else{f.hidden=true;f.innerHTML=''}}
 function renderList(){
  if(!loaded)return;const L=$('#list');
  const list=sorted().filter(it=>(roomF==='All'||roomOf(it)===roomF)&&(!personF||num(it.pay?.[personF])>0));
  if(!items.size){L.innerHTML='<p class="empty mono">Nothing on the list yet</p>';return}
- if(!list.length){L.innerHTML='<p class="empty mono">Nothing here</p>';return}
+ if(!list.length){L.innerHTML=roomF!=='All'&&!personF?`<section class="grp" style="--rc:${RC[roomF]||'#bdbdbd'}"><div class="gh"><h2><span class="sq"></span>${esc(roomF)}</h2><span class="ghr"><span class="mono">${money(0)}</span><button class="ge mono" data-room="${esc(roomF)}">Edit</button></span></div><p class="empty mono">No items yet. Tap + Add item to add one here</p></section>`:'<p class="empty mono">Nothing here</p>';return}
  const tools=editMode?'<div class="tools mono"><span>Tap × to delete. You can undo</span><button id="editT" aria-pressed="true">Done</button></div>':'';
  const groups=[];for(const it of list){const r=roomOf(it);let g=groups.find(x=>x.r===r);if(!g)groups.push(g={r,items:[]});g.items.push(it)}
  L.innerHTML=tools+groups.map(g=>{const gt=g.items.reduce((a,it)=>a+(personF?owe(it,personF):total(it)),0);
-  return `<section class="grp" style="--rc:${RC[g.r]}"><div class="gh"><h2><span class="sq"></span>${esc(g.r)}</h2><span class="mono">${money(gt)}</span></div>`+g.items.map(it=>{
+  return `<section class="grp" style="--rc:${RC[g.r]}"><div class="gh"><h2><span class="sq"></span>${esc(g.r)}</h2><span class="ghr"><span class="mono">${money(gt)}</span>${editMode?'':`<button class="ge mono" data-room="${esc(g.r)}">Edit</button>`}</span></div>`+g.items.map(it=>{
    const o=optOf(it),n=optsFor(it.id).length,ph=(o&&o.photo?o:optsFor(it.id).find(x=>x.photo)||{}).photo,t=total(it),pp=payers(it),np=pp.filter(p=>settled(it,p.id)).length,bb=buyer(it);
    const sub=(o?`<span class="ch">${esc(o.name||'Chosen option')}</span>`:(n?`${n} option${n>1?'s':''}`:'Estimate'))+' · '+esc(split(it));
    const ptxt=bb&&t>0?`<small class="pd mono">${np===pp.length?'Settled':esc(nameOf(bb))+' bought'}</small>`:'';
@@ -349,6 +378,8 @@ function renderMain(){renderTop();renderChips();renderList();if(ledgerOn)buildLe
 
 document.addEventListener('click',e=>{
  const w=e.target.closest('.who');if(w){personF=personF===w.dataset.p?null:w.dataset.p;renderMain();return}
+ if(e.target.closest('#addRoom')){openRoomEd(null);return}
+ const er=e.target.closest('.ge');if(er){openRoomEd(er.dataset.room);return}
  const c=e.target.closest('.chip');if(c){roomF=c.dataset.r;renderMain();return}
  if(e.target.closest('#ledger')){openLedger();return}
  if(e.target.closest('#clearP')){personF=null;renderMain();return}
@@ -358,8 +389,39 @@ document.addEventListener('click',e=>{
  const r=e.target.closest('.row');if(r){if(lpFired){lpFired=false;return}openItem(r.dataset.id);return}
 });
 
+/* ---------- rooms: add, rename, recolor, delete ---------- */
+let roomEd=null;
+function openRoomEd(name){openId=null;addForm=null;ledgerOn=false;const used=new Set(ROOMS.map(r=>r[1]));
+ roomEd=name==null?{isNew:true,orig:null,name:'',color:PALETTE.find(c=>!used.has(c))||PALETTE[0]}:{isNew:false,orig:name,name,color:okColor(RC[name])};
+ ov.classList.add('on');buildRoomEd();document.body.style.overflow='hidden';if(roomEd.isNew)setTimeout(()=>$('#r-name')?.focus(),50)}
+function buildRoomEd(){const r=roomEd,n=[...items.values()].filter(it=>roomOf(it)===r.orig).length,custom=!PALETTE.includes(r.color);
+ sh.innerHTML=`<div class="sh-top"><span class="mono">${r.isNew?'New room':'Edit room'}</span><button class="x" id="r-close" aria-label="Close">×</button></div>
+ <div class="sec"><label class="lab mono" for="r-name">Name</label><div class="fld"><input id="r-name" maxlength="40" value="${esc(r.name)}" placeholder="Bathroom, garage, patio"></div></div>
+ <div class="sec"><span class="lab mono">Color</span><div class="sw">${PALETTE.map(c=>`<button class="swc" data-c="${c}" style="--c:${c}" aria-pressed="${c===r.color}" aria-label="Color ${c}"></button>`).join('')}<label class="swc" style="--c:${custom?r.color:'#fff'}" aria-pressed="${custom}" title="Any color">${custom?'':'+'}<input type="color" id="r-color" value="${r.color}" aria-label="Pick any color"></label></div></div>
+ <div class="sec"><span class="lab mono">Preview</span><div class="rprev" id="r-prev" style="--rc:${r.color}"><span class="sq"></span><span id="r-pv">${esc(r.name||'Room name')}</span></div></div>
+ <div class="oact" style="margin-top:18px"><button class="btn main mono" id="r-save">${r.isNew?'Add room':'Save'}</button><button class="btn mono" id="r-cancel">Cancel</button></div>
+ <div class="err mono" id="r-err">${roomsDB?'':'Rooms can’t be saved until the sheet’s Apps Script is updated'}</div>
+ ${r.isNew?'':`<div class="danger">${n?`<p class="note mono">To delete this room, first move or delete its ${n} item${n>1?'s':''}. Press and hold an item to delete it</p>`:'<button class="btn red mono" id="r-del">Delete room</button>'}</div>`}`}
+function saveRoomEd(){const r=roomEd,err=t=>{$('#r-err').textContent=t};
+ if(!roomsDB)return err('Rooms can’t be saved until the sheet’s Apps Script is updated');
+ const name=$('#r-name').value.trim().replace(/\s+/g,' ');if(!name)return err('Give the room a name');
+ if(ROOMS.some(([x])=>x.toLowerCase()===name.toLowerCase()&&x!==r.orig))return err('There’s already a room called that');
+ const newId=()=>{const b=slug(name);return roomsDB.some(x=>x.id===b)?b+'-'+Date.now().toString(36):b};
+ if(r.isNew){const top=Math.max(0,...roomsDB.map(x=>num(x.order))),last=roomsDB.find(x=>num(x.order)===top);let order=top+1;
+  if(last&&last.name==='Other'){order=top;last.order=top+1;saveRoom(last)}
+  const row={id:newId(),name,color:r.color,order};roomsDB.push(row);saveRoom(row);roomF=name}
+ else{let row=roomsDB.find(x=>x.name===r.orig);
+  if(!row){row={id:newId(),name,color:r.color,order:Math.max(0,...roomsDB.map(x=>num(x.order)))+1};roomsDB.push(row)}
+  row.name=name;row.color=r.color;saveRoom(row);
+  if(name!==r.orig){for(const it of [...items.values()])if(it.room===r.orig)patch(it.id,{room:name});if(roomF===r.orig)roomF=name}}
+ roomEd=null;ov.classList.remove('on');document.body.style.overflow='';setRooms(itemRooms());renderMain()}
+function delRoomEd(){const r=roomEd,row=roomsDB&&roomsDB.find(x=>x.name===r.orig);if(!row)return;
+ roomsDB=roomsDB.filter(x=>x!==row);delRoom(row.id);if(roomF===r.orig)roomF='All';
+ roomEd=null;ov.classList.remove('on');document.body.style.overflow='';setRooms(itemRooms());renderMain();
+ snack('Deleted the '+row.name+' room',()=>{if(!roomsDB)return;roomsDB.push(row);saveRoom(row);setRooms(itemRooms());renderMain()})}
+
 /* ---------- ledger ---------- */
-function openLedger(){openId=null;addForm=null;ledgerOn=true;ov.classList.add('on');buildLedger();document.body.style.overflow='hidden'}
+function openLedger(){openId=null;addForm=null;roomEd=null;ledgerOn=true;ov.classList.add('on');buildLedger();document.body.style.overflow='hidden'}
 function buildLedger(){
  const D=debts(),bought=sorted().filter(it=>buyer(it)&&total(it)>0);
  const li=(it,amt,minus)=>`<li><button class="lk" data-open="${esc(it.id)}">${esc(it.name||'Untitled')}${minus?' · '+esc(nameOf(buyer(it)))+' bought':''}</button><span>${minus?'−':''}${money(amt)}</span></li>`;
@@ -379,8 +441,9 @@ function patch(id,ch,delay){const it={...items.get(id),...ch,updated:Date.now()}
  clearTimeout(timers[id]);delete timers[id];
  if(delay)timers[id]=setTimeout(()=>{delete timers[id];if(items.has(id))saveItem(id)},delay);else saveItem(id);
  renderMain();refreshSheet()}
-function openItem(id){openId=id;addForm=null;confirmDel=false;ov.classList.add('on');buildSheet();document.body.style.overflow='hidden'}
-function closeSheet(){if(ledgerOn){ledgerOn=false;ov.classList.remove('on');document.body.style.overflow='';renderMain();return}const it=items.get(openId);
+function openItem(id){roomEd=null;openId=id;addForm=null;confirmDel=false;ov.classList.add('on');buildSheet();document.body.style.overflow='hidden'}
+function closeSheet(){if(roomEd){roomEd=null;ov.classList.remove('on');document.body.style.overflow='';renderMain();return}
+ if(ledgerOn){ledgerOn=false;ov.classList.remove('on');document.body.style.overflow='';renderMain();return}const it=items.get(openId);
  if(it&&!String(it.name||'').trim()&&it.est===''&&!optsFor(it.id).length){clearTimeout(timers[it.id]);delete timers[it.id];items.delete(it.id);delItem(it.id)}
  else if(it&&timers[it.id]){clearTimeout(timers[it.id]);delete timers[it.id];saveItem(it.id)}
  ov.classList.remove('on');openId=null;addForm=null;document.body.style.overflow='';renderMain()}
@@ -501,6 +564,16 @@ sh.addEventListener('click',e=>{
  if(t.id==='f-delyes'){const os=optsFor(id);items.delete(id);clearTimeout(timers[id]);delete timers[id];for(const o of os){opts.delete(o.id);delOpt(o.id)}delItem(id);openId=null;ov.classList.remove('on');document.body.style.overflow='';renderMain();
   snack('Item deleted',()=>{items.set(id,it);saveItem(id);for(const o of os){opts.set(o.id,o);saveOpt(o)}renderMain()});return}
 });
+sh.addEventListener('click',e=>{if(!roomEd)return;const b=e.target.closest('button');if(!b)return;
+ if(b.id==='r-close'||b.id==='r-cancel')return closeSheet();
+ if(b.id==='r-save')return saveRoomEd();
+ if(b.id==='r-del')return delRoomEd();
+ if(b.dataset.c){roomEd.name=$('#r-name').value;roomEd.color=b.dataset.c;buildRoomEd()}});
+sh.addEventListener('input',e=>{if(!roomEd)return;
+ if(e.target.id==='r-name'){roomEd.name=e.target.value;$('#r-pv').textContent=e.target.value||'Room name'}
+ if(e.target.id==='r-color'){roomEd.color=okColor(e.target.value);$('#r-prev').style.setProperty('--rc',roomEd.color)}});
+sh.addEventListener('change',e=>{if(roomEd&&e.target.id==='r-color'){roomEd.name=$('#r-name').value;roomEd.color=okColor(e.target.value);buildRoomEd()}});
+sh.addEventListener('keydown',e=>{if(roomEd&&e.key==='Enter'&&e.target.id==='r-name'){e.preventDefault();saveRoomEd()}});
 sh.addEventListener('click',e=>{if(!ledgerOn)return;const b=e.target.closest('button');if(!b)return;
  if(b.id==='l-close')return closeSheet();
  if(b.dataset.open){ledgerOn=false;return openItem(b.dataset.open)}
@@ -572,7 +645,7 @@ sh.addEventListener('drop',e=>{if(!e.target.closest||!e.target.closest('#o-form'
 
 /* add item */
 $('#add').addEventListener('click',()=>{
- const room=roomF!=='All'?roomF:'Living room',id=uid('i'),pay={};for(const p of people)pay[p.id]=1;
+ const room=roomF!=='All'?roomF:(ROOMS[0]?ROOMS[0][0]:'Other'),id=uid('i'),pay={};for(const p of people)pay[p.id]=1;
  const order=Math.max(0,...[...items.values()].filter(i=>i.room===room).map(i=>num(i.order)))+1;
  const it={id,room,name:'',qty:1,est:'',status:'Researching',pay,paid:{},pick:null,notes:'',order,updated:Date.now()};
  items.set(id,it);saveItem(id);renderMain();openItem(id);$('#f-name').focus()});
